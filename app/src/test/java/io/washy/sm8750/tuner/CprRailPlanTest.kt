@@ -261,4 +261,45 @@ class CprRailPlanTest {
         assertEquals("-16 ~ +8 mV", formatRailDeltaSummary(mixed, includeUnit = true))
         assertEquals("-16 ~ +8", formatRailDeltaSummary(mixed, includeUnit = false))
     }
+
+    @Test
+    fun fallsBackToScmiDropWhenBootLogIsUnavailable() {
+        fun level(khz: Int, mv: Int) = Level(
+            domain = 0,
+            index = 0,
+            khz = khz,
+            microwatts = (khz.toLong() * mv * mv / 1_000_000_000L).toInt(),
+            coefficient = 1,
+        )
+
+        fun plan(
+            bootCdt: String,
+            baseline: List<Level>?,
+            current: List<Level>,
+            source: BaselineSource,
+        ) = DevicePlan(
+            bootId = "b1",
+            state = PlanState.CDT_WRITTEN,
+            cdtDisk = "slt_enabled",
+            cdtKey7 = "enabled",
+            hasCdtBackup = true,
+            cdtPlatform = "",
+            bootCdt = bootCdt,
+            bootPlatformInfo = "",
+            apnsSlot = "stock",
+            baselineSource = source,
+            online = (0..7).toSet(),
+            baseline = baseline,
+            current = current,
+        )
+
+        val stock = listOf(level(1_000_000, 400), level(2_000_000, 500))
+        val lowered = listOf(level(1_000_000, 396), level(2_000_000, 496))
+        val raised = listOf(level(1_000_000, 404), level(2_000_000, 500))
+
+        assertEquals(RailKey7State.ACTIVE, resolveRailKey7State(plan("unknown", stock, lowered, BaselineSource.PERSISTED), null))
+        assertEquals(RailKey7State.UNCONFIRMED, resolveRailKey7State(plan("unknown", stock, stock, BaselineSource.PERSISTED), null))
+        assertEquals(RailKey7State.UNCONFIRMED, resolveRailKey7State(plan("unknown", stock, raised, BaselineSource.PERSISTED), null))
+        assertEquals(RailKey7State.UNCONFIRMED, resolveRailKey7State(plan("unknown", null, lowered, BaselineSource.CURRENT_STOCK), null))
+    }
 }
