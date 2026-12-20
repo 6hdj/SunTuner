@@ -26,10 +26,35 @@ internal fun resolveRailKey7State(
         "slt_enabled" -> when {
             plan?.bootCdt == "not_found" || partition?.bootCdt == "not_found" -> RailKey7State.PENDING_REBOOT
             plan?.bootCdt == "applied" || partition?.bootCdt == "applied" -> RailKey7State.ACTIVE
+            scmiPlanShowsKey7Drop(plan) -> RailKey7State.ACTIVE
             else -> RailKey7State.UNCONFIRMED
         }
         else -> RailKey7State.UNCONFIRMED
     }
+}
+
+/**
+ * Some stock ROMs (for example Xiaomi) do not expose /proc/bootloader_log, so
+ * cdt_tool cannot tell whether the boot-time SLT/ACD calibration ran and reports
+ * BOOT_CDT=unknown forever. The SCMI voltage plan itself is produced by the
+ * firmware during boot, so a drop against the persisted stock baseline is
+ * evidence that Key 7 was applied. Any level that went up means we cannot make
+ * that claim, and the state stays unconfirmed.
+ */
+private fun scmiPlanShowsKey7Drop(plan: DevicePlan?): Boolean {
+    if (plan == null || plan.baselineSource != BaselineSource.PERSISTED) return false
+    val baseline = plan.baseline ?: return false
+    if (baseline.isEmpty() || plan.current.isEmpty()) return false
+    val baselineByKey = baseline.associateBy { it.domain to it.khz }
+    var sawDrop = false
+    for (cur in plan.current) {
+        val base = baselineByKey[cur.domain to cur.khz] ?: return false
+        val currentMv = cur.millivolts ?: return false
+        val baselineMv = base.millivolts ?: return false
+        if (currentMv > baselineMv) return false
+        if (currentMv < baselineMv) sawDrop = true
+    }
+    return sawDrop
 }
 
 internal data class CprCornerLevel(
